@@ -107,6 +107,43 @@ describe("tag-info", () => {
   });
 });
 
+describe("release-flags", () => {
+  const flags = (content?: string) => {
+    const file = path.join(tempDir(), "release-flags.json");
+    if (content !== undefined) writeFileSync(file, content);
+    return file;
+  };
+  const args = (file: string, version: string) => ["release-flags", "--flags", file, "--version", version];
+  const forced = '{ "version": "1.1.20-rc.26", "force": true }';
+
+  it("forces only the version the file names, and only with force true", () => {
+    expect(ok(...args(flags(), "1.1.20-rc.26"))).toBe("force=false\n");
+    expect(ok(...args(flags(forced), "1.1.20-rc.26"))).toBe("force=true\n");
+    expect(ok(...args(flags(forced), "v1.1.20-rc.26"))).toBe("force=true\n");
+    expect(ok(...args(flags(forced.replace("1.1.20", "v1.1.20")), "1.1.20-rc.26"))).toBe("force=true\n");
+    expect(ok(...args(flags(forced.replace("true", "false")), "1.1.20-rc.26"))).toBe("force=false\n");
+    expect(ok(...args(flags(forced), "1.1.20-rc.27"))).toBe("force=false\n");
+    expect(ok(...args(flags(forced), "1.1.20"))).toBe("force=false\n");
+  });
+
+  it("fails on anything else, so a typo cannot ship silently", () => {
+    for (const [content, pattern] of [
+      ["", /is not JSON/],
+      ['{ "version": "1.1.20-rc.26", "force": true, }', /is not JSON/],
+      ["null", /must be a JSON object/],
+      ["[]", /must be a JSON object/],
+      ['{ "version": "1.1.20-rc.26", "force": "true" }', /"force" must be true or false/],
+      ['{ "version": "1.1.20-rc.26" }', /"force" must be true or false/],
+      ['{ "version": 26, "force": true }', /"version" must be a string/],
+      ['{ "force": true }', /"version" must be a string/],
+      ['{ "version": "rc.26", "force": true }', /is not semver/],
+      ['{ "version": "1.1.20-rc.26", "force": true, "forced": true }', /unknown key\(s\): forced/],
+    ] as const) {
+      fails(pattern, ...args(flags(content), "1.1.20-rc.26"));
+    }
+  });
+});
+
 describe("endpoints", () => {
   it("are the fixed-tag channel releases the app compiles in", () => {
     const conf = readJson(path.join(APP_DIR, "src-tauri", "tauri.conf.json"));
@@ -196,6 +233,14 @@ describe("release and promote rules", () => {
     expect(paused.acc.previous).toEqual(v20.acc.previous);
     expect(paused.platforms).toEqual(v20.platforms);
     expect(paused.pub_date).toBe("2026-11-03T00:00:00Z");
+  });
+
+  it("forces a release only when --force is given", () => {
+    const w = workspace();
+    expect(w.release("1.1.20-rc.1", "canary", "2026-11-01T00:00:00Z").status).toBe(0);
+    expect(readJson(w.file("canary-1.1.20-rc.1.json")).acc.force).toBe(false);
+    expect(w.release("1.1.20-rc.2", "canary", "2026-11-02T00:00:00Z", ["--force"]).status).toBe(0);
+    expect(readJson(w.file("canary-1.1.20-rc.2.json")).acc).toMatchObject({ force: true, kill_switch: false });
   });
 
   it("has no previous when the current manifest is not older", () => {

@@ -51,6 +51,15 @@ jobs:
           node scripts/release-tools/make-manifest.mjs tag-info "$GITHUB_REF_NAME"
           --conf app/src-tauri/tauri.conf.json --package app/package.json >> "$GITHUB_OUTPUT"
 
+      # Forced-update opt-in for exactly one version (release-flags.json; docs/remote-update.md).
+      - name: Release flags
+        id: flags
+        working-directory: .
+        shell: bash
+        run: >-
+          node scripts/release-tools/make-manifest.mjs release-flags
+          --flags release-flags.json --version "${{ steps.tag.outputs.version }}" >> "$GITHUB_OUTPUT"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -152,6 +161,7 @@ jobs:
         env:
           ACC_VERSION: ${{ steps.tag.outputs.version }}
           ACC_CHANNEL: ${{ steps.tag.outputs.channel }}
+          ACC_FORCE: ${{ steps.flags.outputs.force }}
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/stage"
@@ -160,10 +170,14 @@ jobs:
           if [ -f "$RUNNER_TEMP/current/latest.json" ]; then
             current=(--current "$RUNNER_TEMP/current/latest.json" --current-sig "$RUNNER_TEMP/current/latest.json.minisig")
           fi
+          force=()
+          if [ "$ACC_FORCE" = "true" ]; then
+            force=(--force)
+          fi
           node scripts/release-tools/make-manifest.mjs release \
             --tag "$GITHUB_REF_NAME" --version "$ACC_VERSION" --channel "$ACC_CHANNEL" \
             --installer "$installer" --signature "$installer.sig" \
-            "${current[@]}" --out "$stage/channel/latest.json"
+            "${current[@]}" "${force[@]}" --out "$stage/channel/latest.json"
           # jq.exe writes CRLF on Windows.
           jq -n --arg tag "$GITHUB_REF_NAME" --arg channel "$ACC_CHANNEL" \
             '{tag: $tag, channel: $channel}' | tr -d '\r' > "$stage/publish.json"

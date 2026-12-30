@@ -110,7 +110,7 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
      200 이 아니면 **실패**(네트워크 오류로 previous 가 조용히 빠지지 않게).
    - `make-manifest.mjs release`: 설치 파일 `.sig` 를 컴파일된 키로 검증하고 서명된 버전이 1.1.20-rc.1
      인지 확인한 뒤 `latest.json` 을 쓴다:
-     `acc = {schema 1, channel canary, force false, kill_switch false, rollout_percent 100,
+     `acc = {schema 1, channel canary, force false(§3.1 로 켤 수 있음), kill_switch false, rollout_percent 100,
      previous = 현재 canary 가 더 낮은 버전이면 그것(아니면 그 매니페스트의 previous), endpoints = canary}`.
      현재 매니페스트는 서명을 검증한 뒤에만 쓴다. `pub_date` 는 지금이며 현재 것보다 새로워야 한다.
    - `sign-manifest.sh`: `tauri signer sign` → `.sig`(base64) 를 풀어 `latest.json.minisig`(표준
@@ -124,10 +124,50 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
 4. **acc-releases `publish.yml`**: prerelease 릴리즈 `v1.1.20-rc.1` 생성(설치 파일 + `.sig`) →
    `canary` 릴리즈(없으면 생성)의 `latest.json` / `latest.json.minisig` 교체 → 브랜치 삭제.
 5. **canary PC**: 다음 확인(시작 10초 후, 이후 4시간마다)에서 서명 검증 → 1.1.20-rc.1 이 더 새로우므로
-   "업데이트 가능"(강제 아님) → 사용자가 설치. stable PC 는 canary 매니페스트를 읽지 않는다.
+   "업데이트 가능"(§3.1 로 강제하지 않았으면 강제 아님) → 사용자가 설치. stable PC 는 canary 매니페스트를 읽지 않는다.
 
 `v1.1.20` 같은 일반 태그는 같은 경로로 **stable 에 바로** 게시된다(버전 릴리즈는 "Latest" 로 표시).
 보통은 rc 를 canary 에서 써 본 뒤 promote 하거나 일반 태그를 민다.
+
+### 3.1 태그 릴리즈를 강제 업데이트로 게시하기 (`release-flags.json`)
+
+태그 릴리즈의 `acc.force` 는 기본 `false` 입니다. 저장소 루트의 `release-flags.json` 으로 **버전 하나만** 강제할 수
+있습니다.
+
+```json
+{ "version": "1.1.20-rc.26", "force": true }
+```
+
+`release.yml` 의 "Release flags" 단계(`make-manifest.mjs release-flags`)가 이 파일을 읽습니다. `force` 가 `true` 이고
+`version` 이 태그의 버전과 **정확히** 같을 때만 매니페스트를 `--force` 로 씁니다(양쪽의 앞 `v` 는 무시합니다).
+
+| 파일 상태 | 결과 |
+|---|---|
+| 파일 없음 | 강제하지 않습니다 |
+| 버전 일치, `force: true` | 강제합니다 |
+| 버전 일치, `force: false` | 강제하지 않습니다 |
+| 버전 불일치 (예: 파일은 rc.26, 태그는 rc.27) | 강제하지 않습니다 |
+| JSON 오류, 타입 오류, `version` / `force` 누락, semver 가 아닌 버전, 알 수 없는 키 | **job 이 실패합니다** (빌드 전) |
+
+**다음 canary 를 강제하는 방법**
+
+1. `release-flags.json` 의 `version` 을 게시할 태그의 버전(예: `1.1.20-rc.27`)으로, `force` 를 `true` 로 바꿉니다.
+2. 커밋한 뒤 **그 커밋에** 태그를 붙여 push 합니다. 워크플로는 태그가 가리키는 커밋의 파일을 읽습니다.
+3. "Write latest.json" 단계 로그에 출력된 매니페스트에서 `"force": true` 를 확인합니다. 버전을 잘못 적으면 실패
+   없이 강제되지 않은 채 게시됩니다.
+
+**강제를 멈추는 방법**
+
+- 다음 릴리즈부터: 아무것도 바꾸지 않아도 됩니다(버전이 달라집니다). `force: false` 로 바꾸거나 파일을 지워도 됩니다.
+- 이미 게시한 강제 canary: Promote 는 stable 만 쓰므로, 강제하지 않는 새 rc 태그를 게시해 canary 매니페스트를
+  교체합니다. 이미 설치한 PC 는 되돌아가지 않습니다(§5).
+
+**주의**
+
+- 강제 업데이트는 rollout 과 관계없이 이 버전보다 낮은 모든 canary PC 에 적용되며, 사용자에게 묻지 않고 설치합니다
+  (런처의 `--check-only` 동작은 §10 에 있습니다).
+- 같은 규칙이 일반 태그(`vX.Y.Z`)에도 적용됩니다. 파일의 버전이 그 태그와 같으면 **stable 전체**가 강제됩니다.
+- Promote 는 이 파일을 읽지 않습니다. stable 의 강제 여부는 Promote 의 `force` 입력으로만 정합니다.
 
 ## 4. Promote (canary → stable) 와 단계적 롤아웃
 

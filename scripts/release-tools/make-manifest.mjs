@@ -5,8 +5,11 @@
 //             Prints `version=` / `channel=` lines for $GITHUB_OUTPUT. `vX.Y.Z` is stable,
 //             `vX.Y.Z-rc…` / `vX.Y.Z-canary…` is canary; X.Y.Z must equal the checked-in version.
 //   release   --tag --version --channel --installer <exe> --signature <exe.sig>
-//             [--current <latest.json> --current-sig <minisig>] [--pub-date] [--notes] --out <file>
+//             [--current <latest.json> --current-sig <minisig>] [--pub-date] [--notes] [--force] --out <file>
 //             The manifest for a freshly built installer (whose .sig is verified first).
+//   release-flags --flags <release-flags.json> --version <version>
+//             Prints `force=true|false` for $GITHUB_OUTPUT: true only if the file says so for
+//             exactly this version. A missing file is false; a malformed one fails.
 //   promote   --source <latest.json> --source-sig <minisig> --version --channel --rollout <0-100>
 //             [--force] [--min-version] [--kill-switch]
 //             [--current <latest.json> --current-sig <minisig>] [--pub-date] --out <file>
@@ -201,7 +204,7 @@ function manifest({ version, notes, pubDate, platforms, channel, minVersion, for
   };
 }
 
-export function releaseManifest({ tag, version, channel, installer, signature, current, pubDate, notes, keys }) {
+export function releaseManifest({ tag, version, channel, installer, signature, current, pubDate, notes, force = false, keys }) {
   if (tag !== `v${version}`) fail(`tag ${tag} does not match version ${version}`);
   const { trustedComment } = verifySignature(readFileSync(installer), signature, keys);
   const signed = /(?:^|\t)version:([^\t]+)/.exec(trustedComment)?.[1];
@@ -214,7 +217,7 @@ export function releaseManifest({ tag, version, channel, installer, signature, c
     pubDate,
     platforms: { [PLATFORM]: { signature: signature.toString("utf-8").trim(), url } },
     channel,
-    force: false,
+    force,
     killSwitch: false,
     rollout: 100,
     previous: pickPrevious(current, version),
@@ -237,6 +240,34 @@ export function promoteManifest({ source, version, channel, rollout, force, minV
     rollout,
     previous: pickPrevious(current, version),
   });
+}
+
+/**
+ * `release-flags.json`, the committed opt-in to publish one version with `acc.force`. No file, or a
+ * file for another version, means not forced; anything else that is not the exact shape fails.
+ */
+export function releaseForced(file, version) {
+  parseVersion(version, "version");
+  let text;
+  try {
+    text = readFileSync(file, "utf-8");
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  let flags;
+  try {
+    flags = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (error) {
+    fail(`${file} is not JSON: ${error.message}`);
+  }
+  if (typeof flags !== "object" || flags === null || Array.isArray(flags)) fail(`${file} must be a JSON object`);
+  const unknown = Object.keys(flags).filter((key) => key !== "version" && key !== "force");
+  if (unknown.length) fail(`${file} has unknown key(s): ${unknown.join(", ")}`);
+  if (typeof flags.version !== "string") fail(`${file}: "version" must be a string`);
+  if (typeof flags.force !== "boolean") fail(`${file}: "force" must be true or false`);
+  parseVersion(flags.version, `${file} version`);
+  return flags.force && flags.version.replace(/^v/, "") === version.replace(/^v/, "");
 }
 
 // --- CLI --------------------------------------------------------------------------------------
@@ -271,6 +302,7 @@ const OPTIONS = {
   sig: { type: "string" },
   rollout: { type: "string" },
   force: { type: "boolean", default: false },
+  flags: { type: "string" },
   "kill-switch": { type: "boolean", default: false },
   "min-version": { type: "string" },
   "pub-date": { type: "string" },
@@ -307,6 +339,9 @@ function main(argv) {
         }),
       );
       return "";
+    case "release-flags":
+      required(values, "flags", "version");
+      return `force=${releaseForced(values.flags, values.version)}\n`;
     case "promote":
       required(values, "source", "version", "channel", "rollout", "out");
       writeManifest(
@@ -332,7 +367,7 @@ function main(argv) {
     case "endpoints":
       return `${JSON.stringify(channelEndpoints(arg))}\n`;
     default:
-      fail(`unknown command ${JSON.stringify(command)} (tag-info | release | promote | verify | endpoints)`);
+      fail(`unknown command ${JSON.stringify(command)} (tag-info | release | release-flags | promote | verify | endpoints)`);
   }
 }
 

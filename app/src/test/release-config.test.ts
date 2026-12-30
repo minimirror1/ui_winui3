@@ -506,7 +506,7 @@ describe("release workflows", () => {
       return found;
     };
     const scripted = steps.filter((text) => text.includes("scripts/release-tools/"));
-    expect(scripted.length).toBe(5); // tag info, fetch, write, sign, relay
+    expect(scripted.length).toBe(6); // tag info, flags, fetch, write, sign, relay
     for (const text of scripted) {
       expect(text).toContain("working-directory: .\n");
       expect(text).toContain("shell: bash\n");
