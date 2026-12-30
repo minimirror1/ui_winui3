@@ -11,8 +11,12 @@ export interface ProgressProps {
   size?: "xs" | "md";
   /** Indicator colour when it is not `--primary` (a status tone). A CSS colour or `var(--token)`. */
   color?: string;
+  /** The bar sits on the page canvas or a hover fill, where the `--muted` track cannot be seen. */
+  onCanvas?: boolean;
   /** Visible caption above the bar (left); also the bar's accessible name. */
   label?: string;
+  /** Accessible name without a visible caption, for a bar whose caption is drawn next to it. */
+  ariaLabel?: string;
   /** Show the rounded percentage at the right of the caption row (determinate only). */
   showValue?: boolean;
 }
@@ -23,7 +27,7 @@ export interface ProgressProps {
  * track `--muted`, indicator `--primary` (or `color`), fully rounded. Indeterminate is a sliding third that only
  * moves under `motion-safe`; with reduced motion it stands still (still clearly "running", just not animated).
  */
-export function Progress({ value, className, indeterminate, size = "md", color, label, showValue }: ProgressProps) {
+export function Progress({ value, className, indeterminate, size = "md", color, label, ariaLabel, showValue, onCanvas }: ProgressProps) {
   const clamped = Math.min(Math.max(value, 0), 100);
   const indicatorStyle: CSSProperties = {
     ...(indeterminate ? {} : { width: `${clamped}%` }),
@@ -32,12 +36,13 @@ export function Progress({ value, className, indeterminate, size = "md", color, 
   const bar = (
     <div
       role="progressbar"
-      aria-label={label}
+      aria-label={ariaLabel ?? label}
       aria-valuenow={indeterminate ? undefined : Math.round(clamped)}
       aria-valuemin={0}
       aria-valuemax={100}
       className={cn(
-        "w-full overflow-hidden rounded-full bg-muted",
+        "w-full overflow-hidden rounded-full",
+        onCanvas ? "bg-border" : "bg-muted",
         size === "md" && "h-1.5",
         size === "xs" && "h-[3px]",
         !label && !showValue && className,

@@ -27,6 +27,14 @@ describe("components/ui — Progress", () => {
     expect(screen.getByText("42%")).toBeInTheDocument();
   });
 
+  it("takes a name without a caption, and a track that shows on the canvas", () => {
+    const { container } = render(<Progress value={10} ariaLabel="Reading" onCanvas />);
+    const bar = screen.getByRole("progressbar", { name: "Reading" });
+    expect(container.firstElementChild).toBe(bar);
+    expect(bar).toHaveClass("bg-border");
+    expect(bar).not.toHaveClass("bg-muted");
+  });
+
   it("xs size and a tone colour for a status meter", () => {
     render(<Progress value={50} size="xs" color="var(--status-running)" />);
     const bar = screen.getByRole("progressbar");
