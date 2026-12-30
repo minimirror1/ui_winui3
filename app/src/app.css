@@ -593,6 +593,17 @@ select optgroup {
   }
 }
 
+/* A finished transfer's row in the sidebar (`shell/SerialProgressIndicator.tsx`), whose inline delay starts it. */
+@keyframes serial-progress-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+.serial-progress-leave {
+  animation: serial-progress-leave 300ms ease-in forwards;
+}
+
 /* Dashboard lock toggle: points at 「잠금 해제」 when a locked card button is pressed. Same colour as the focus ring. */
 @keyframes dashboard-lock-attention {
   0%,

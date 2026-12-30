@@ -2,12 +2,14 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { ActivityDot } from "./ActivityDot";
+import { SerialProgressIndicator } from "./SerialProgressIndicator";
 
 const rowClass =
   "flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-muted";
 
 /**
- * Serial and server TX/RX dots pinned to the bottom of the sidebar. Same colours and store flags
+ * Serial and server TX/RX dots pinned to the bottom of the sidebar, under the progress of any long
+ * serial transfer (the block grows upwards, so the dots never move). Same colours and store flags
  * as `routes/diagnostics/ConnectionStatusTab.tsx`; `trafficStore` is fed by `useTrafficEvents`,
  * which `ServerChip` mounts once in the always-present title bar. `onNavigate` is `AppShell`'s
  * guarded navigation, so a click asks first when leaving would drop unsaved operating-hours edits.
@@ -27,6 +29,7 @@ export function SidebarTrafficIndicators({ onNavigate }: { onNavigate: (to: stri
 
   return (
     <div className="mt-auto space-y-0.5 border-t border-border px-2 pt-2">
+      <SerialProgressIndicator onNavigate={onNavigate} />
       <button
         type="button"
         title={serialTooltip}

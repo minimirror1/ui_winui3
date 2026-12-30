@@ -8,7 +8,6 @@ import { Toaster } from "@/components/Toaster";
 import { HelpSheet } from "@/components/HelpSheet";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
-import { MotionTransferIndicator } from "./MotionTransferIndicator";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { StatusAnnouncer } from "./StatusAnnouncer";
 import { TitleBar } from "./TitleBar";
@@ -16,6 +15,7 @@ import { useDateOverrideEvents } from "./useDateOverrideEvents";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
+import { useSerialProgressEvents } from "./useSerialProgressEvents";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 import { ShortcutsOverlay } from "./ShortcutsOverlay";
@@ -42,6 +42,7 @@ export function AppShell() {
   useDeviceStatusEvents();
   useDateOverrideEvents();
   useMotionTransferEvents();
+  useSerialProgressEvents();
   useWallpaperEvents();
   useSpacePlayPause();
   useHelpHotkey();
@@ -109,7 +110,6 @@ export function AppShell() {
               </NavLink>
             </li>
           </ul>
-          <MotionTransferIndicator onNavigate={guardedGo} />
           <SidebarTrafficIndicators onNavigate={guardedGo} />
         </nav>
         {/* The toast strip docks under the page (t19-c18b): `<main>` shrinks while toasts show, nothing floats over it. */}

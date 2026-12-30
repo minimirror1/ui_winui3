@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { deviceListMotionFiles, devicePushMotionFile } from "@/ipc/motionFiles";
 import type { MotionPushChoiceDto } from "@/ipc/MotionPushChoiceDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
-import { MotionTransferIndicator } from "@/shell/MotionTransferIndicator";
+import { SerialProgressIndicator } from "@/shell/SerialProgressIndicator";
 import { useMotionTransferStore } from "@/stores/motionTransferStore";
 import { MotionTab } from "./MotionTab";
 
@@ -167,7 +167,7 @@ describe("asking before a push", () => {
   it("waits in the sidebar when the user left the device page", async () => {
     pushMotionFile.mockResolvedValueOnce(asks());
     const onNavigate = vi.fn();
-    render(<MotionTransferIndicator onNavigate={onNavigate} />);
+    render(<SerialProgressIndicator onNavigate={onNavigate} />);
     await act(async () => {
       await useMotionTransferStore.getState().push(3, clip(), "clip.bin");
     });

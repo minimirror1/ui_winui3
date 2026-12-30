@@ -36,7 +36,7 @@ const KEPT: Record<string, { count: number; reason: string }> = {
     count: 3,
     reason: "window caption buttons: own caption hover/close tokens that ghost hover would fight",
   },
-  "shell/MotionTransferIndicator.tsx": { count: 1, reason: "full-width sidebar row styled like the nav links" },
+  "shell/SerialProgressIndicator.tsx": { count: 2, reason: "full-width sidebar rows styled like the nav links" },
   "shell/SidebarTrafficIndicators.tsx": { count: 2, reason: "full-width sidebar rows (label left, dots right)" },
 };
 

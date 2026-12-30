@@ -14,7 +14,9 @@ import type { MotionPushDto } from "@/ipc/MotionPushDto";
 import type { MotionTransferProgressPayload } from "@/ipc/MotionTransferProgressPayload";
 import { useMotionTransferStore } from "@/stores/motionTransferStore";
 import { useMotionTransferEvents } from "@/shell/useMotionTransferEvents";
-import { MotionTransferIndicator } from "@/shell/MotionTransferIndicator";
+import { SerialProgressIndicator } from "@/shell/SerialProgressIndicator";
+import { useSerialProgressEvents } from "@/shell/useSerialProgressEvents";
+import { useSerialProgressStore } from "@/stores/serialProgressStore";
 import { MotionTab } from "./MotionTab";
 
 vi.mock("@/ipc/motionFiles", () => ({
@@ -114,9 +116,10 @@ function deferred<T>() {
 /** The shell (always mounted) plus the Motion tab, which a tab switch mounts and unmounts. */
 function Harness({ showTab, deviceId = 3 }: { showTab: boolean; deviceId?: number }) {
   useMotionTransferEvents();
+  useSerialProgressEvents();
   return (
     <>
-      <MotionTransferIndicator onNavigate={onNavigate} />
+      <SerialProgressIndicator onNavigate={onNavigate} />
       {showTab && <MotionTab deviceId={deviceId} />}
     </>
   );
@@ -158,6 +161,7 @@ const originalRevokeObjectURL = URL.revokeObjectURL;
 
 beforeEach(() => {
   useMotionTransferStore.getState().reset();
+  useSerialProgressStore.getState().reset();
   listMotionFiles.mockReset();
   listMotionFiles.mockResolvedValue(listing());
   pullMotionFile.mockReset();
@@ -300,7 +304,7 @@ describe("Motion transfer survives leaving the tab", () => {
   });
 });
 
-describe("MotionTransferIndicator", () => {
+describe("SerialProgressIndicator", () => {
   // Started/finished announcements moved to the shell's StatusAnnouncer (useStatusAnnouncements.test.tsx).
   it("shows direction + percent while active, links to the device's 모션 파일 tab, and disappears after", async () => {
     await mount();
