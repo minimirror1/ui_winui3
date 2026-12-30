@@ -53,7 +53,7 @@ function SaveProgressRow({ transfer }: { transfer: SerialTransfer }) {
         <span className="shrink-0 tabular-nums text-muted-foreground">{amount}</span>
         {transfer.outcome === null && percent !== null && <span className="shrink-0 tabular-nums">{percent}%</span>}
       </div>
-      <Progress {...bar} />
+      <Progress size="xs" {...bar} />
     </div>
   );
 }
