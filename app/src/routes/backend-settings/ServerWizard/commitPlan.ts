@@ -81,12 +81,17 @@ export function effectivePcId(state: WizardState): string | null {
   return state.created.pcId ?? null;
 }
 
+/** A new store's name as it is sent: trimmed, inner whitespace runs collapsed to one space. */
+export function normalizeStoreName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
 export function effectiveStoreName(state: WizardState): string {
   const choice = state.store.choice;
   if (!choice) {
     return "";
   }
-  return choice.kind === "existing" ? choice.storeName : choice.name.trim();
+  return choice.kind === "existing" ? choice.storeName : normalizeStoreName(choice.name);
 }
 
 export function effectivePcName(state: WizardState): string {
@@ -126,7 +131,7 @@ export function newStoreTimeZone(value?: string | null, pingTimeZoneId?: string)
 /** `POST /stores` for a new store. Blank coordinates go as `0` (§F Q2); 09:00–18:00 every day. */
 export function buildStoreRequest(choice: NewStoreDraft, country: string): BackendStoreCreateRequestDto {
   return {
-    storeName: choice.name.trim(),
+    storeName: normalizeStoreName(choice.name),
     countryCode: country,
     address: choice.address.trim(),
     latitude: parseInvariantFloat(choice.lat) ?? 0,

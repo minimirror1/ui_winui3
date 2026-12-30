@@ -119,6 +119,49 @@ fn compare_all_fields_equal_reports_a_match() {
 }
 
 #[test]
+fn compare_ignores_whitespace_around_the_store_name() {
+    for (server_name, local_name) in [
+        ("Seoul Store ", "Seoul Store"),
+        ("Seoul Store", "  Seoul Store"),
+        ("\u{3000}Seoul Store\t", " Seoul Store "),
+    ] {
+        let mut server = server();
+        server.store_name = Some(server_name.to_owned());
+        let mut local = local(BTreeMap::from([(2, "obj-1".to_owned())]));
+        local.store_name = local_name.to_owned();
+
+        let result = compare(Some(&server), &local);
+
+        assert!(
+            field(&result.fields, "StoreName").is_match,
+            "{server_name:?} vs {local_name:?}"
+        );
+        assert_eq!(result.summary_code, MessageCode::CompareAllMatch);
+    }
+}
+
+#[test]
+fn compare_still_reports_a_different_store_name_as_written() {
+    let mut server = server();
+    server.store_name = Some("Seoul Store ".to_owned());
+    let mut local = local(BTreeMap::from([(2, "obj-1".to_owned())]));
+    local.store_name = "Seoul  Store".to_owned();
+
+    let result = compare(Some(&server), &local);
+
+    assert_row(
+        field(&result.fields, "StoreName"),
+        MessageCode::CompareValueDiffers,
+        &[
+            ("displayName", "Store Name"),
+            ("server", "Seoul Store "),
+            ("local", "Seoul  Store"),
+        ],
+        "Store Name: server value 'Seoul Store ' differs from local value 'Seoul  Store'.",
+    );
+}
+
+#[test]
 fn compare_reports_an_empty_local_value_before_a_difference() {
     let mut local = local(BTreeMap::from([(2, "obj-1".to_owned())]));
     local.pc_name = String::new();

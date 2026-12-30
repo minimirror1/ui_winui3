@@ -5,7 +5,7 @@ import { systemHostname } from "@/ipc/app";
 import { cn } from "@/lib/cn";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { hostOf, type StepProps } from "../constants";
-import { effectiveStoreName } from "../commitPlan";
+import { effectiveStoreName, normalizeStoreName } from "../commitPlan";
 import { ErrorBlock } from "../ErrorBlock";
 import { StatusLine, WizardField, WizardFrame } from "../WizardFrame";
 
@@ -29,7 +29,8 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
   const detail = isExistingStore ? state.store.detail : null;
   const loading = isExistingStore && !detail && state.store.load.status !== "error";
   const pcs = detail?.pcs ?? [];
-  const storeName = effectiveStoreName(state);
+  // An existing store's name is the server's as is; only the PC name proposed from it is tidied.
+  const storeName = normalizeStoreName(effectiveStoreName(state));
   const storeDefault = t("RegWizard_Pc_DefaultName", { store: storeName, n: pcs.length + 1 });
 
   const initialChoice = state.pc.choice;

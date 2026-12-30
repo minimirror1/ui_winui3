@@ -261,6 +261,22 @@ describe("backendSettingsStore — save / API key", () => {
     expect(useBackendSettingsStore.getState().backendTasksAllowed).toBe(true);
   });
 
+  it("shows the store name as the save wrote it, unless the field was edited meanwhile", async () => {
+    useBackendSettingsStore.setState({ storeName: " Dosan  " });
+    saveSettings.mockResolvedValueOnce({ settings: settingsDto({ storeName: "Dosan" }), pcSyncOk: null, pcSyncMessage: null });
+    await useBackendSettingsStore.getState().save();
+    expect(useBackendSettingsStore.getState().storeName).toBe("Dosan");
+
+    const pending = deferred<Awaited<ReturnType<typeof backendSaveSettings>>>();
+    useBackendSettingsStore.setState({ storeName: "Dosan " });
+    saveSettings.mockReturnValueOnce(pending.promise);
+    const saving = useBackendSettingsStore.getState().save();
+    useBackendSettingsStore.getState().setLocalField("storeName", "Dosan 2");
+    pending.resolve({ settings: settingsDto({ storeName: "Dosan" }), pcSyncOk: null, pcSyncMessage: null });
+    await saving;
+    expect(useBackendSettingsStore.getState().storeName).toBe("Dosan 2");
+  });
+
   it("save resolves true on success and false when the save itself fails", async () => {
     saveSettings.mockResolvedValueOnce({ settings: settingsDto({}), pcSyncOk: null, pcSyncMessage: null });
     await expect(useBackendSettingsStore.getState().save()).resolves.toBe(true);

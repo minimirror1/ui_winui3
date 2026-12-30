@@ -45,12 +45,17 @@ pub fn compare(
             Some(&server.store_id),
             Some(&local.store_id),
         ),
-        compare_text(
-            "StoreName",
-            "Store Name",
-            server.store_name.as_deref(),
-            Some(&local.store_name),
-        ),
+        // Whitespace around the name is not a difference; a real one quotes both as written.
+        if server.store_name.as_deref().unwrap_or_default().trim() == local.store_name.trim() {
+            matched("StoreName")
+        } else {
+            compare_text(
+                "StoreName",
+                "Store Name",
+                server.store_name.as_deref(),
+                Some(&local.store_name),
+            )
+        },
         compare_text(
             "StoreCountryCode",
             "Store Country Code",

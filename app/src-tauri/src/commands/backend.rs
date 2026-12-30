@@ -146,7 +146,7 @@ impl BackendSettingsDto {
             base_url: self.base_url.clone(),
             bearer_token: self.bearer_token.clone(),
             store_id: self.store_id.clone(),
-            store_name: self.store_name.clone(),
+            store_name: self.store_name.trim().to_owned(),
             store_country_code: self.store_country_code.clone(),
             pc_id: self.pc_id.clone(),
             pc_name: self.pc_name.clone(),
@@ -1100,10 +1100,21 @@ mod tests {
     };
 
     use super::{
-        backend_changes, store_create_payload, store_update_payload, BackendStoreCreateRequestDto,
-        BackendStoreOperateTimeDto, BackendStoreUpdateRequestDto,
+        backend_changes, store_create_payload, store_update_payload, BackendSettingsDto,
+        BackendStoreCreateRequestDto, BackendStoreOperateTimeDto, BackendStoreUpdateRequestDto,
     };
     use crate::oplog::SecretChange;
+
+    #[test]
+    fn a_saved_store_name_is_trimmed_and_returned_trimmed() {
+        let mut dto = BackendSettingsDto::from(&acc_core::settings::BackendSettings::default());
+        dto.store_name = " \u{3000}Gentle  Store\t ".to_owned();
+
+        let saved = dto.to_core();
+
+        assert_eq!(saved.store_name, "Gentle  Store");
+        assert_eq!(BackendSettingsDto::from(&saved).store_name, "Gentle  Store");
+    }
 
     // The history learns which settings changed and what happened to the token, never the token.
     #[test]

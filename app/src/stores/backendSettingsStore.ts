@@ -331,6 +331,10 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
         serverObjects: state.serverObjects,
         syncIntervalSeconds: state.syncIntervalSeconds,
       });
+      // The save trims the store name; show what was written unless the field was edited meanwhile.
+      if (get().storeName === state.storeName) {
+        set({ storeName: result.settings.storeName });
+      }
       if (result.pcSyncOk === false) {
         // `pcSyncMessage` is the raw PUT response (a JSON error body or an HTML error page) —
         // show a friendly summary and keep the raw text around for a tooltip.

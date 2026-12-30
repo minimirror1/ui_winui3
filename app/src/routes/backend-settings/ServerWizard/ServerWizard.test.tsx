@@ -707,6 +707,27 @@ describe("ServerWizard", () => {
         expect(screen.queryByRole("heading", { name: "이 PC를 어떤 이름으로 등록하시겠습니까?" })).not.toBeInTheDocument();
       });
 
+      it("treats a name differing only in whitespace as the same name", async () => {
+        await openStore([{ storeId: "s1", storeName: "Costa  Mesa ", countryCode: "KR" }]);
+        fireEvent.click(await screen.findByRole("button", { name: "찾는 매장이 없습니까? 새 매장 만들기" }));
+        fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: " costa   mesa" } });
+        fireEvent.change(screen.getByLabelText(/주소/), { target: { value: "Seoul" } });
+        pressPrimary();
+
+        expect(ask()).toBeInTheDocument();
+      });
+
+      it("carries the new name on with whitespace runs collapsed, into the proposed PC name too", async () => {
+        await openFormWith("  Seongsu   Flagship ");
+        pressPrimary();
+
+        await heading("이 PC를 어떤 이름으로 등록하시겠습니까?");
+        await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Seongsu Flagship PC 1"));
+        fireEvent.click(screen.getByRole("button", { name: "이전" }));
+        await heading("새 매장 정보를 입력해 주십시오");
+        expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Seongsu Flagship");
+      });
+
       it("a unique name continues without asking", async () => {
         await openFormWith("Seongsu");
         expect(screen.queryByText("같은 이름의 매장이 이미 있습니다.")).not.toBeInTheDocument();
@@ -945,6 +966,19 @@ describe("ServerWizard", () => {
       fireEvent.click(screen.getByRole("radio", { name: /Dosan PC 2/ }));
       expect(screen.getByRole("radio", { name: /Dosan PC 2/ })).toBeChecked();
       expect(screen.queryByText(/이 매장에 같은 이름의 PC가 있습니다/)).not.toBeInTheDocument();
+    });
+
+    it("proposes a PC name without doubled spaces for an existing store whose name has stray whitespace", async () => {
+      getStoreDetail.mockResolvedValue(detail("s1"));
+      seedProgress({
+        ...seedBase(),
+        step: "pc",
+        store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: " 코스타  메사 " } },
+      });
+      renderWizard();
+      await resume();
+
+      await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("코스타 메사 PC 1"));
     });
 
     it("pre-fills the computer name when the host reports one (S2)", async () => {

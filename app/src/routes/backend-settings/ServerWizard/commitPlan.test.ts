@@ -114,6 +114,22 @@ describe("request builders", () => {
     expect(request.operateTimes[0]).toEqual({ dayOfWeek: "MON", openTime: "09:00", closeTime: "18:00" });
   });
 
+  it("a new store's name is trimmed and its inner whitespace runs collapse to one space", () => {
+    const name = "  Seongsu \t  Flagship\u3000\u3000Store ";
+    const choice = { kind: "new" as const, name, address: "Seoul", timezone: "Asia/Seoul", lat: "", lng: "" };
+    expect(buildStoreRequest(choice, "KR").storeName).toBe("Seongsu Flagship Store");
+    const state: WizardState = { ...newEverything(), store: { ...base.store, choice } };
+    expect(buildSettingsDto(savedSettings, state).storeName).toBe("Seongsu Flagship Store");
+  });
+
+  it("an existing store's name is saved as the server has it", () => {
+    const state: WizardState = {
+      ...newEverything(),
+      store: { ...base.store, choice: { kind: "existing", storeId: "s1", storeName: "Costa  Mesa " } },
+    };
+    expect(buildSettingsDto(savedSettings, state).storeName).toBe("Costa  Mesa ");
+  });
+
   it.each([
     ["-7", "Asia/Tokyo"],
     ["+09:00", "Asia/Tokyo"],

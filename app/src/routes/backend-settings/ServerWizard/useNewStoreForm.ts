@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { BackendStoreSummaryDto } from "@/ipc/BackendStoreSummaryDto";
-import { newStoreTimeZone, pcCatalogTimeZone } from "./commitPlan";
+import { newStoreTimeZone, normalizeStoreName, pcCatalogTimeZone } from "./commitPlan";
 import type { WizardEnv } from "./constants";
 import { parseInvariantFloat } from "./invariantFloat";
 import type { NewStoreDraft, StoreChoice } from "./machine";
@@ -124,7 +124,7 @@ export function useNewStoreForm({
     form.name.trim() !== "" && stores.some((store) => fold(store.storeName ?? "") === fold(form.name));
 
   const proceed = () => {
-    onProceed({ ...form, name: form.name.trim(), address: form.address.trim() });
+    onProceed({ ...form, name: normalizeStoreName(form.name), address: form.address.trim() });
   };
 
   /** The form's 계속: validate, ask about a duplicate name, then proceed. */
