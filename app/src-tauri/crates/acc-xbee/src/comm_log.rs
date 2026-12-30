@@ -160,7 +160,7 @@ fn screaming_snake(pascal: &str) -> String {
 
 /// The six chunked motion-file-transfer opcodes (`0x24`-`0x29`). Same set as the private
 /// `correlation::is_motion_file_command`.
-fn is_file_chunk_family(command: Option<BinaryCommand>) -> bool {
+pub(crate) fn is_file_chunk_family(command: Option<BinaryCommand>) -> bool {
     matches!(
         command,
         Some(

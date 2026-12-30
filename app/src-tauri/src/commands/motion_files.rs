@@ -61,7 +61,7 @@ use crate::commands::motion_resume::{
 };
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
-use crate::events::MOTION_TRANSFER_PROGRESS;
+use crate::events::{MOTION_TRANSFER_FINISHED, MOTION_TRANSFER_PROGRESS};
 use crate::state::AppState;
 
 /// The cancel flag for the one motion file transfer that can be in flight at a time.
@@ -173,6 +173,22 @@ pub struct MotionTransferProgressPayload {
     /// plumbed up through `acc-link`, and mixing them into the same number would double-count a
     /// command whose frames were partly NACKed and then retransmitted whole.
     pub retries: u32,
+}
+
+/// One `motion://transfer-finished` event. The command's own result says why; this one is for a
+/// window that did not start the transfer.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(
+    export,
+    export_to = "../../src/ipc/MotionTransferFinishedPayload.ts"
+)]
+pub struct MotionTransferFinishedPayload {
+    pub device_id: i32,
+    pub path: String,
+    /// `needsChoice`: a push that sent nothing and asked how to go on.
+    #[ts(type = "\"ok\" | \"failed\" | \"cancelled\" | \"needsChoice\"")]
+    pub outcome: &'static str,
 }
 
 /// `device_cancel_motion_transfer`'s result.
@@ -500,6 +516,7 @@ async fn device_pull_motion_file_inner(
         outcome: dto.outcome.as_deref(),
         host_crc32: dto.host_crc32,
     });
+    emit_transfer_end(&app, device_id, &path, &end);
     log_transfer_end("pull", device_id, &path, &progress, started, end);
     result
 }
@@ -705,6 +722,7 @@ pub(crate) async fn device_push_motion_file_inner(
         outcome: dto.outcome.as_deref(),
         host_crc32: dto.host_crc32,
     });
+    emit_transfer_end(&app, device_id, &path, &end);
     log_transfer_end("push", device_id, &path, &progress, started, end);
     result
 }
@@ -1379,6 +1397,29 @@ struct TransferEnd<'a> {
     cancelled: bool,
     outcome: Option<&'a str>,
     host_crc32: u32,
+}
+
+/// The `motion://transfer-finished` event of a transfer, next to its log line.
+fn emit_transfer_end(
+    app: &AppHandle<impl Runtime>,
+    device_id: i32,
+    path: &str,
+    end: &Result<TransferEnd<'_>, &String>,
+) {
+    let outcome = match end {
+        Ok(end) if end.success => "ok",
+        Ok(end) if end.cancelled => "cancelled",
+        Ok(end) if end.outcome == Some(PUSH_NEEDS_CHOICE) => "needsChoice",
+        _ => "failed",
+    };
+    let _ = app.emit(
+        MOTION_TRANSFER_FINISHED,
+        MotionTransferFinishedPayload {
+            device_id,
+            path: path.to_owned(),
+            outcome,
+        },
+    );
 }
 
 /// The one `acc::comm` line that closes a transfer (the start line is written by the command).
@@ -2670,6 +2711,36 @@ mod tests {
         assert!(control.is_cancelled());
 
         drop(slot);
+    }
+
+    #[test]
+    fn every_end_of_a_transfer_is_told_as_one_outcome() {
+        use tauri::Listener;
+
+        let app = tauri::test::mock_app();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let sink = std::sync::Arc::clone(&seen);
+        app.listen(MOTION_TRANSFER_FINISHED, move |event| {
+            let payload = serde_json::from_str(event.payload()).expect("JSON");
+            sink.lock().unwrap().push(payload);
+        });
+        let end = |success, cancelled, outcome| {
+            Ok(TransferEnd { success, cancelled, outcome, host_crc32: 0 })
+        };
+        let error = "Not connected".to_owned();
+        for end in [
+            end(true, false, Some("pushStoredMatched")),
+            end(false, true, Some("pushCancelled")),
+            end(false, false, Some(PUSH_NEEDS_CHOICE)),
+            end(false, false, Some("pushDeviceError")),
+            Err(&error),
+        ] {
+            emit_transfer_end(app.handle(), 4, "Motion/a.bin", &end);
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0], serde_json::json!({"deviceId": 4, "path": "Motion/a.bin", "outcome": "ok"}));
+        let outcomes: Vec<_> = seen.iter().map(|payload| payload["outcome"].as_str().unwrap()).collect();
+        assert_eq!(outcomes, ["ok", "cancelled", "needsChoice", "failed", "failed"]);
     }
 
     #[test]

@@ -52,6 +52,7 @@ use acc_xbee::{
 
 pub(crate) use crate::commands::app_clock::AppClock;
 use crate::commands::serial::note_link_error;
+use crate::commands::serial_progress;
 use crate::commands::unicast_target;
 use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
@@ -489,6 +490,10 @@ pub(crate) fn new_service(
     )
     .with_shared_gate(Arc::clone(&state.command_gate))
     .with_traffic_tap(state.traffic.serial.clone());
+    let service = match state.app_handle.get() {
+        Some(app) => service.with_progress_observer(serial_progress::observer(app.clone())),
+        None => service,
+    };
     Ok(match link_kind {
         LinkKind::Xbee => service.with_comraw_tap(state.traffic.comraw.clone()),
         LinkKind::Direct => service,

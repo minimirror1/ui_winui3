@@ -45,7 +45,9 @@ use acc_protocol::{
 
 use crate::blocking::run_blocking;
 use crate::clock::Clock;
-use crate::comm_log::{emit_exchange, emit_unsupported, CommScope, Outcome};
+use crate::comm_log::{
+    emit_exchange, emit_unsupported, is_file_chunk_family, CommScope, Outcome,
+};
 use crate::correlation::{
     command_from_packet, done_timeout_ms, prefers_unicast, session_timeout_ms, ResponseKey,
     SlidingDeadline,
@@ -54,6 +56,7 @@ use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
 use crate::gate::DeviceCommandGate;
 use crate::port::SerialLink;
+use crate::progress::ProgressObserver;
 use crate::push_profile::ExchangeTuning;
 use crate::service::{Reply, ServiceEvent, XBeeService};
 use crate::ResponseCorrelator;
@@ -290,6 +293,21 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     pub fn with_comraw_tap(mut self, tap: Arc<TrafficTap>) -> Self {
         self.xbee = self.xbee.with_comraw_tap(tap);
         self
+    }
+
+    /// Has `observer` told how far each long exchange over the link has got; see
+    /// [`crate::progress`]. Optional and chainable off [`SerialService::new`].
+    #[must_use]
+    pub fn with_progress_observer(mut self, observer: ProgressObserver) -> Self {
+        self.xbee.progress.set_observer(observer);
+        self
+    }
+
+    /// Whether a query is worth a progress report: one somebody asked for, not a poll, and not a
+    /// chunk of a motion transfer, which reports the whole file's progress itself.
+    fn reports_progress(&self, cmd: u8) -> bool {
+        matches!(self.scope, CommScope::Manual | CommScope::Verify)
+            && !is_file_chunk_family(BinaryCommand::from_u8(cmd))
     }
 
     /// Replaces this service's private [`DeviceCommandGate`] with a shared one, so every service
@@ -699,8 +717,16 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                     None => ProbeOutcome::NoAnswer,
                 }
             } else {
-                self.probe_link(device_id, cmd, packet)
-                    .unwrap_or_else(|err| ProbeOutcome::PortError(err.to_string()))
+                // Chunks included: no motion transfer reports for these.
+                self.xbee.progress.begin(device_id, cmd);
+                let outcome = self
+                    .probe_link(device_id, cmd, packet)
+                    .unwrap_or_else(|err| ProbeOutcome::PortError(err.to_string()));
+                // A refusal is an answer too; the test judges it.
+                self.xbee
+                    .progress
+                    .end(matches!(outcome, ProbeOutcome::Reply(_)));
+                outcome
             };
             self.log_probe(device_id, cmd, &outcome, started);
             outcome
@@ -763,6 +789,8 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 match event {
                     ServiceEvent::FragmentActivity { .. } => {
                         deadline.on_fragment_activity(self.clock.now_ms());
+                        self.xbee
+                            .note_reply_progress(&|data: &[u8]| answers_probe(key, data));
                     }
                     ServiceEvent::MessageReceived { data, .. } => {
                         if try_parse_response_header(&data).is_some() {
@@ -877,7 +905,15 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             .then(|| self.xbee.unicast_address(device_id))
             .flatten();
         let dest_address64 = unicast.unwrap_or(BROADCAST_ADDRESS_64);
-        let response = self.exchange_with(dest_address64, device_id, cmd, packet, accept)?;
+        if self.reports_progress(cmd.as_u8()) {
+            self.xbee.progress.begin(device_id, cmd.as_u8());
+        }
+        let result = self.exchange_with(dest_address64, device_id, cmd, packet, accept);
+        self.xbee.progress.end(matches!(
+            &result,
+            Ok(Some(response)) if response_outcome(&response.data, false).is_success()
+        ));
+        let response = result?;
         if response.is_none() {
             // The address may be of a radio the device no longer has. A unicast nobody answers makes
             // the caller's next attempt a broadcast. That broadcast is not sent here: a Stop waits
@@ -1037,6 +1073,10 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                     // `_xbeeService.OnFragmentActivity += ResetTimeout` → `CancelAfter(timeout)`.
                     ServiceEvent::FragmentActivity { .. } => {
                         deadline.on_fragment_activity(self.clock.now_ms());
+                        let correlator = &self.correlator;
+                        self.xbee.note_reply_progress(&|data: &[u8]| {
+                            correlator.clone().take_match(data) == Some(key)
+                        });
                     }
                     ServiceEvent::MessageReceived {
                         data,

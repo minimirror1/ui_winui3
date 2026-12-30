@@ -30,6 +30,10 @@ export const TIME_SYNC_STATUS_EVENT = "time://sync-status";
  * see `MotionTab`'s transfer panel.
  */
 export const MOTION_TRANSFER_PROGRESS_EVENT = "motion://transfer-progress";
+/** The end of such a transfer, whoever started it — see `useSerialProgressEvents`. */
+export const MOTION_TRANSFER_FINISHED_EVENT = "motion://transfer-finished";
+/** Packets of any other long serial exchange, throttled — see `useSerialProgressEvents`. */
+export const SERIAL_TRANSFER_PROGRESS_EVENT = "serial://transfer-progress";
 /** Emitted once per finished step by `backend_connection_test` — see `useConnectionTestEvents`. */
 export const BACKEND_CONNECTION_TEST_STEP_EVENT = "backend://connection-test-step";
 /** Full `UpdaterStatus`, emitted by the self-updater on every change — see `updaterStore`. */

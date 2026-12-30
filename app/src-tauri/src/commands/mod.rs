@@ -17,6 +17,7 @@ pub mod power;
 pub mod saved_devices;
 pub(crate) mod schedule_file;
 pub mod serial;
+pub mod serial_progress;
 pub mod server_monitor;
 pub mod settings;
 pub mod startup;

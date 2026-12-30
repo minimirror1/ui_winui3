@@ -34,6 +34,12 @@ pub const DATE_OVERRIDE_TOAST: &str = "date-override://toast";
 /// Emitted per acknowledged chunk by `device_pull_motion_file`/`device_push_motion_file` —
 /// see the Motion tab's transfer panel. Carries real transferred bytes, never a timer.
 pub const MOTION_TRANSFER_PROGRESS: &str = "motion://transfer-progress";
+/// Emitted once when such a transfer ends, however it ends and whoever started it (this PC or a
+/// phone); payload `MotionTransferFinishedPayload`.
+pub const MOTION_TRANSFER_FINISHED: &str = "motion://transfer-finished";
+/// Emitted (throttled) while any other request or response of several packets crosses the serial
+/// link; payload `SerialTransferProgressPayload`.
+pub const SERIAL_TRANSFER_PROGRESS: &str = "serial://transfer-progress";
 /// Emitted as `device_compliance_run` takes up each command; payload `ComplianceProgressDto`.
 pub const DEVICE_COMPLIANCE_PROGRESS: &str = "device://compliance-progress";
 /// Emitted once per finished step by `backend_connection_test`; payload

@@ -40,6 +40,7 @@ use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
 use crate::parser::ParseError;
 use crate::port::{SerialLink, SerialPortLink};
+use crate::progress::{ProgressDirection, ProgressReporter};
 use crate::transport::{XBeeTransport, AT_COMMAND_TIMEOUT_MS};
 use crate::virtual_xbee::BOARD64;
 
@@ -196,6 +197,8 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     missed_probe: Option<Instant>,
     last_cleanup_ms: Millis,
     connected: bool,
+    /// Told of every fragment of the exchange [`SerialService`](crate::SerialService) has it watch.
+    pub(crate) progress: ProgressReporter,
 }
 
 impl<C: Clock> XBeeService<SerialPortLink, C> {
@@ -233,6 +236,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             missed_probe: None,
             last_cleanup_ms,
             connected: true,
+            progress: ProgressReporter::default(),
         }
     }
 
@@ -593,6 +597,9 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                 self.clock.sleep_ms(pause_ms);
             }
             index += 1;
+            let now = self.clock.now_ms();
+            self.progress
+                .moved(ProgressDirection::Tx, index, plan.fragments.len(), now);
         }
 
         // `session->last_send_tick`: the DONE deadline counts silence from here, not from the
@@ -701,6 +708,13 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
 
             let mut events = Vec::new();
             self.pump_once(&mut events)?;
+            // A response whose DONE was lost is reassembled in here.
+            if events
+                .iter()
+                .any(|event| matches!(event, ServiceEvent::FragmentActivity { .. }))
+            {
+                self.note_reply_progress(reply.opens);
+            }
 
             let mut result = None;
             let mut answered = false;
@@ -734,6 +748,31 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             if self.tx_undelivered {
                 return Ok(false);
             }
+        }
+    }
+
+    /// Reports how much of the response has arrived, if the watched exchange's is being reassembled.
+    /// `opens` is [`Reply::opens`]: fragments of other messages on the PAN are not counted.
+    pub(crate) fn note_reply_progress(&mut self, opens: &dyn Fn(&[u8]) -> bool) {
+        if !self.progress.is_watching() {
+            return;
+        }
+        let response = self
+            .sessions
+            .rx_sessions()
+            .filter(|session| {
+                session
+                    .fragment_payloads
+                    .first()
+                    .and_then(Option::as_deref)
+                    .is_some_and(opens)
+            })
+            .max_by_key(|session| session.last_activity_time);
+        if let Some(session) = response {
+            let done = session.fragment_payloads.iter().flatten().count();
+            let total = session.fragment_payloads.len();
+            let now = self.clock.now_ms();
+            self.progress.moved(ProgressDirection::Rx, done, total, now);
         }
     }
 
