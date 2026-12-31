@@ -4,7 +4,7 @@ title: Getting started — the screen layout
 section: operate
 order: 10
 summary: How to read the title bar indicators and the left menu, plus the order to follow when installing.
-keywords: [getting started, screen layout, title bar#titlebar, titlebar#titlebar, status indicators, left menu#sidebar, sidebar#sidebar, notifications#toasts, toasts#toasts, manual#manual, version#version-badge, install order#first-run]
+keywords: [getting started, screen layout, title bar#titlebar, titlebar#titlebar, status indicators, left menu#sidebar, sidebar#sidebar, notifications#toasts, toasts#toasts, manual#manual, version#version-badge, install order#first-run, traffic dots#sidebar-traffic, progress row#sidebar-traffic]
 ---
 
 # Getting started — the screen layout
@@ -86,6 +86,51 @@ The red **Stop all** button. It stops every device found by the last **Scan devi
 > [!NOTE]
 > **Overview** stays selected in the left menu even while you are looking at a device detail
 > screen. That is because device detail is a sub-screen you enter from **Overview**.
+
+### Bottom block: traffic dots and the progress row {#sidebar-traffic}
+
+The bottom of the left menu has two rows, **Serial** and **Server**. The **Tx** · **Rx** dots on each row
+light up while data is moving. Clicking the **Serial** row opens
+[Diagnostics › Serial monitor](manual:serial-monitor), and clicking the **Server** row opens
+[Diagnostics › Connection status](manual:diagnostics-status). The word **Server** is dimmed while the server
+is offline.
+
+While a long exchange is running over serial, a **progress row** appears above those two rows.
+
+- **Operation name and percent** — "Listing files", "Reading file", "Saving file", "Verifying file",
+  "Reading motors", "Sending motion" or "Receiving motion". Other long commands show as "Sending data"
+  or "Receiving data".
+- **A thin progress bar**
+- **Device name and amount** — a packet count such as "12/48 packets"; for a motion file,
+  "bytes transferred / total bytes".
+
+This is how the progress row behaves.
+
+- Apart from motion files, an exchange shows only if it has **3 packets or more** and lasts longer than
+  **0.4 seconds**. One of 2 packets or fewer, or one that ends quickly, does not show. A motion file shows
+  at once.
+- Traffic the program repeats on its own, such as status checks, motor state updates and device scans,
+  does not show.
+- Work counted in packets does not go past 99% until the device answers. Even when every packet has been
+  sent, it is not yet confirmed that the device received them.
+- When it ends, "… — done" stays for about 1.5 seconds, and "… — failed" or "… — cancelled" for about
+  4 seconds, then the row goes away.
+- Clicking a motion file row opens that device's **Motion files** tab; clicking any other row opens
+  [Diagnostics › Serial monitor](manual:serial-monitor).
+- If a choice is needed before a motion file is sent, a "Motion transfer needs an answer" row appears.
+  Clicking it opens that device's **Motion files** tab.
+
+Work started from the phone web page shows in this PC's progress row too. So does an exchange that starts
+when you open a screen, such as the motor information read when you open a device, if it meets the
+conditions above.
+
+> [!NOTE]
+> "Reading file" can also appear when the program reads a device's schedule file on its own to check
+> [date exceptions](manual:date-override). In virtual mode no packets are exchanged, so file operations
+> show no progress row.
+
+> [!SINCE 1.1.20]
+> The progress row that also covers file operations is available since 1.1.20.
 
 ## Notifications at the bottom {#toasts}
 

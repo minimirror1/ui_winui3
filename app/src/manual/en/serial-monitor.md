@@ -13,6 +13,9 @@ screens: [diagnostics/serial]
 **Diagnostics › Serial monitor** shows exactly what the PC and the devices exchanged.
 Use it to check situations like "I sent a command but the device is not reacting".
 
+Clicking the [progress row](manual:getting-started#sidebar-traffic) in the left menu also opens this screen.
+A motion file's progress row opens that device's **Motion files** tab instead.
+
 > [!SINCE 1.1.9]
 > The status bar, the direction and device filters, and the time / direction / byte-count columns
 > are available from 1.1.9.

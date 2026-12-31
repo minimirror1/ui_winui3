@@ -244,7 +244,11 @@ The dialog changes with the situation:
   write the file anyway, press **Send again anyway**.
 - **Over 2,047 bytes** — a red warning appears and the file cannot be sent. Shorten the contents and
   open the dialog again.
-- **While sending** — the button reads **Sending…** and the dialog cannot be closed.
+- **While sending** — the button reads **Sending…** and the dialog cannot be closed. Pressing the button
+  again does not send twice. If the save has 3 packets or more and lasts longer than 0.4 seconds, "Saving
+  file" with the packet count, the percent and a thin progress bar appears to the left of the buttons. It
+  says the same as the [progress row](manual:getting-started#sidebar-traffic) in the left menu, and if the
+  save fails, "Saving file — failed" shows for about 4 seconds.
 - **On success** — the dialog closes and the **Save to device** button briefly shows a check mark.
 - **On failure** — the dialog stays open with the error (**Details** shows more). Check the cause,
   then send again or **Cancel**. → [Save failed or save blocked](manual:troubleshooting#파일-저장-실패)
@@ -379,9 +383,13 @@ Its heading is **Receiving** or **Sending** followed by the file name (for examp
 > Cancelling midway through a send does not leave a half-written file in the list. A device that supports
 > resuming keeps the received part separately; one that does not deletes it.
 
-The transfer keeps going if you switch to another tab or screen. Meanwhile "Sending motion …%" or
-"Receiving motion …%" shows under the left menu; click it to reopen that device's **Motion files**
-tab. When you come back, the progress box, or the result that arrived in the meantime, is still
+The transfer keeps going if you switch to another tab or screen. Meanwhile the progress row at the bottom
+of the left menu shows "Sending motion" or "Receiving motion" with the percent, a thin progress bar, the
+device name and `bytes transferred / total bytes`; click it to reopen that device's **Motion files** tab.
+Listing files and reading, saving and verifying a file on the **Files** tab show their progress in the same
+place when they take many packets → [Progress row](manual:getting-started#sidebar-traffic)
+
+When you come back, the progress box, or the result that arrived in the meantime, is still
 there. Only one transfer can run in the whole app at a time: while another device is transferring,
 "A motion file transfer is running on another device." appears and **Receive** · **Send** stay
 off until it finishes.
